@@ -239,6 +239,8 @@ namespace CampusRun.Track
             float noOverlapMin = Mathf.Max(1.25f, 3.2f / Mathf.Max(1f, _currentSpeed));
             float desiredMin = Mathf.Min(_minSpawnInterval, effectiveMax * 0.65f);
             return Mathf.Clamp(desiredMin, noOverlapMin, effectiveMax);
+        }
+
         /// <summary>
         /// Natural_Boundaries_V5 하위의 흰색 물거품 띠(Water_PixelBand)와 기포 점(Water_PixelDot)을 캐싱하고,
         /// 폭포에서 기포가 풍성하게 보글보글 피어오르도록 추가 기포 조각들을 최초 1회 생성합니다.

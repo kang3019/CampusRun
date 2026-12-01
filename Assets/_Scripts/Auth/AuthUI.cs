@@ -397,7 +397,7 @@ namespace CampusRun.Auth
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
-            rect.anchoredPosition = new Vector2(45f, -42f);
+            rect.anchoredPosition = new Vector2(40f, -36f);
             rect.sizeDelta = new Vector2(360f, 66f);
 
             _profileBadgeBg = _profileBadgeObj.AddComponent<Image>();
