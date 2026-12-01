@@ -27,7 +27,17 @@ namespace CampusRun.Character
         [Tooltip("모델 고유 스케일 배율 (기본 1.0)")]
         public float customScale = 1.0f;
 
-        public CharacterInfo(string id, string displayName, GameObject modelPrefab, Texture2D previewTexture, bool overrideMaterial = true, float customScale = 1.0f)
+        [Tooltip("해금에 필요한 누적 업적(미션) 클리어 횟수 (0이면 기본 해금)")]
+        public int requiredAchievementClears = 0;
+
+        public CharacterInfo(
+            string id,
+            string displayName,
+            GameObject modelPrefab,
+            Texture2D previewTexture,
+            bool overrideMaterial = true,
+            float customScale = 1.0f,
+            int requiredAchievementClears = 0)
         {
             this.id = id;
             this.displayName = displayName;
@@ -35,6 +45,7 @@ namespace CampusRun.Character
             this.previewTexture = previewTexture;
             this.overrideMaterial = overrideMaterial;
             this.customScale = customScale;
+            this.requiredAchievementClears = requiredAchievementClears;
         }
     }
 }

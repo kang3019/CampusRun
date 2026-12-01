@@ -19,11 +19,21 @@ namespace CampusRun.UI
         [SerializeField] private Text _indicatorText;
         [SerializeField] private RawImage _previewRawImage;
         [SerializeField] private Text _characterNameText;
+        [SerializeField] private Text _tipText;
+        [SerializeField] private Text _lockOverlayText;
         [SerializeField] private Button _prevButton;
         [SerializeField] private Button _nextButton;
 
         private CanvasGroup _canvasGroup;
+        private Outline _panelOutline;
         private bool _isGameRunning = false;
+
+        private static readonly Color UnlockedNameColor = Color.white;
+        private static readonly Color LockedNameColor = new Color(0.68f, 0.72f, 0.80f, 1f);
+        private static readonly Color UnlockedTipColor = new Color(0.70f, 0.78f, 0.88f, 0.90f);
+        private static readonly Color LockedTipColor = new Color(1.0f, 0.68f, 0.25f, 1f);
+        private static readonly Color UnlockedOutlineColor = new Color(1f, 0.82f, 0.25f, 0.85f);
+        private static readonly Color LockedOutlineColor = new Color(0.95f, 0.42f, 0.35f, 0.85f);
 
         private void Awake()
         {
@@ -32,6 +42,9 @@ namespace CampusRun.UI
             {
                 _canvasGroup = gameObject.AddComponent<CanvasGroup>();
             }
+
+            _panelOutline = GetComponent<Outline>();
+            EnsureOptionalUiRefs();
 
             if (_prevButton != null)
             {
@@ -44,6 +57,64 @@ namespace CampusRun.UI
                 _nextButton.onClick.RemoveAllListeners();
                 _nextButton.onClick.AddListener(OnNextButtonClicked);
             }
+        }
+
+        private void EnsureOptionalUiRefs()
+        {
+            if (_tipText == null)
+            {
+                Transform tipTr = transform.Find("Tip_Text");
+                if (tipTr != null) _tipText = tipTr.GetComponent<Text>();
+            }
+
+            if (_lockOverlayText == null)
+            {
+                Transform thumbBoxTr = transform.Find("Thumbnail_Box");
+                if (thumbBoxTr != null)
+                {
+                    Transform lockTr = thumbBoxTr.Find("Lock_Overlay_Text");
+                    if (lockTr != null)
+                    {
+                        _lockOverlayText = lockTr.GetComponent<Text>();
+                    }
+                    else
+                    {
+                        _lockOverlayText = CreateLockOverlayText(thumbBoxTr, _characterNameText != null ? _characterNameText.font : null);
+                    }
+                }
+            }
+        }
+
+        private static Text CreateLockOverlayText(Transform thumbBoxParent, Font font)
+        {
+            GameObject lockObj = new GameObject("Lock_Overlay_Text");
+            lockObj.transform.SetParent(thumbBoxParent, false);
+            RectTransform lockRect = lockObj.AddComponent<RectTransform>();
+            lockRect.anchorMin = Vector2.zero;
+            lockRect.anchorMax = Vector2.one;
+            lockRect.sizeDelta = Vector2.zero;
+
+            Text lockTxt = lockObj.AddComponent<Text>();
+            lockTxt.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            lockTxt.fontSize = 17;
+            lockTxt.fontStyle = FontStyle.Bold;
+            lockTxt.color = new Color(1f, 0.86f, 0.35f, 1f);
+            lockTxt.alignment = TextAnchor.MiddleCenter;
+            lockTxt.lineSpacing = 0.9f;
+            lockTxt.raycastTarget = false;
+            lockTxt.text = "🔒\nLOCK";
+
+            Outline lockOutline = lockObj.AddComponent<Outline>();
+            lockOutline.effectColor = new Color(0f, 0f, 0f, 0.9f);
+            lockOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            lockObj.SetActive(false);
+            return lockTxt;
+        }
+
+        private void Start()
+        {
+            RefreshUI();
         }
 
         private void OnEnable()
@@ -136,6 +207,7 @@ namespace CampusRun.UI
 
         /// <summary>
         /// 현재 선택된 캐릭터 정보를 UI 요소에 바인딩합니다.
+        /// 잠긴 캐릭터인 경우 미리보기 상태와 업적 해금 조건을 명확히 표시합니다.
         /// </summary>
         public void RefreshUI()
         {
@@ -145,9 +217,14 @@ namespace CampusRun.UI
             var charInfo = manager.CurrentCharacter;
             if (charInfo == null) return;
 
+            EnsureOptionalUiRefs();
+
+            bool isUnlocked = manager.IsCharacterUnlocked(charInfo);
+
             if (_characterNameText != null)
             {
-                _characterNameText.text = charInfo.displayName;
+                _characterNameText.text = isUnlocked ? charInfo.displayName : $"🔒 {charInfo.displayName}";
+                _characterNameText.color = isUnlocked ? UnlockedNameColor : LockedNameColor;
             }
 
             if (_indicatorText != null)
@@ -160,12 +237,38 @@ namespace CampusRun.UI
                 if (charInfo.previewTexture != null)
                 {
                     _previewRawImage.texture = charInfo.previewTexture;
-                    _previewRawImage.color = Color.white;
+                    _previewRawImage.color = isUnlocked ? Color.white : new Color(0.28f, 0.30f, 0.36f, 0.95f);
                 }
                 else
                 {
                     _previewRawImage.color = new Color(1f, 1f, 1f, 0.2f);
                 }
+            }
+
+            if (_lockOverlayText != null)
+            {
+                _lockOverlayText.gameObject.SetActive(!isUnlocked);
+            }
+
+            if (_tipText != null)
+            {
+                if (isUnlocked)
+                {
+                    _tipText.text = "[C] 키로 빠른 변경";
+                    _tipText.color = UnlockedTipColor;
+                }
+                else
+                {
+                    int cur = manager.TotalClearedAchievements;
+                    int req = charInfo.requiredAchievementClears;
+                    _tipText.text = $"미션 {req}회 클리어 해금 ({cur}/{req})";
+                    _tipText.color = LockedTipColor;
+                }
+            }
+
+            if (_panelOutline != null)
+            {
+                _panelOutline.effectColor = isUnlocked ? UnlockedOutlineColor : LockedOutlineColor;
             }
         }
 
@@ -258,7 +361,7 @@ namespace CampusRun.UI
             indText.resizeTextForBestFit = true;
             indText.resizeTextMinSize = 11;
             indText.resizeTextMaxSize = 16;
-            indText.text = "(1 / 6)";
+            indText.text = "(1 / 7)";
 
             // 상단 구분선 (Divider Line)
             GameObject divObj = new GameObject("Divider_Line");
@@ -332,6 +435,9 @@ namespace CampusRun.UI
             rawImgRect.anchoredPosition = Vector2.zero;
             rawImgRect.sizeDelta = new Vector2(60f, 60f);
             RawImage rawImg = rawImgObj.AddComponent<RawImage>();
+
+            // 썸네일 잠금 자물쇠 오버레이 (잠긴 캐릭터 미리보기 시 표시)
+            Text lockOverlayTxt = CreateLockOverlayText(thumbBoxObj.transform, pixelFont);
 
             // 5. 캐릭터 이름 텍스트 (시원시원한 235px 너비 + 24pt Bold)
             GameObject nameObj = new GameObject("CharacterName_Text");
@@ -413,6 +519,8 @@ namespace CampusRun.UI
             ui._indicatorText = indText;
             ui._previewRawImage = rawImg;
             ui._characterNameText = nameText;
+            ui._tipText = tipText;
+            ui._lockOverlayText = lockOverlayTxt;
             ui._prevButton = prevBtn;
             ui._nextButton = nextBtn;
 

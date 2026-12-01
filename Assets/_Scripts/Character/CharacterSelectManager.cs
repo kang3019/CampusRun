@@ -1,8 +1,10 @@
 // Updated with 6 characters (added skeleton)
 using System;
 using UnityEngine;
+using CampusRun.Core;
 using CampusRun.Player;
 using CampusRun.Audio;
+using CampusRun.Achievements;
 
 namespace CampusRun.Character
 {
@@ -26,8 +28,10 @@ namespace CampusRun.Character
         [SerializeField] private Material _characterMaterial;
 
         private int _currentIndex = 0;
+        private int _equippedIndex = 0;
 
         public int CurrentIndex => _currentIndex;
+        public int EquippedIndex => _equippedIndex;
         public int CharacterCount => _characters != null ? _characters.Length : 0;
 
         public CharacterInfo CurrentCharacter
@@ -38,6 +42,64 @@ namespace CampusRun.Character
                 int validIndex = Mathf.Clamp(_currentIndex, 0, _characters.Length - 1);
                 return _characters[validIndex];
             }
+        }
+
+        public bool IsCurrentCharacterUnlocked => IsCharacterUnlocked(_currentIndex);
+
+        public int TotalClearedAchievements => AchievementManager.GetSavedTotalClearedCount();
+
+        public bool IsCharacterUnlocked(int index)
+        {
+            if (_characters == null || index < 0 || index >= _characters.Length) return false;
+            return IsCharacterUnlocked(_characters[index]);
+        }
+
+        public bool IsCharacterUnlocked(CharacterInfo info)
+        {
+            if (info == null) return false;
+            if (info.requiredAchievementClears <= 0) return true;
+            return TotalClearedAchievements >= info.requiredAchievementClears;
+        }
+
+        private void OnEnable()
+        {
+            GameEvents.OnGameStarted += HandleGameStarted;
+            AchievementManager.OnTotalClearedCountChanged += HandleAchievementsUpdated;
+        }
+
+        private void OnDisable()
+        {
+            GameEvents.OnGameStarted -= HandleGameStarted;
+            AchievementManager.OnTotalClearedCountChanged -= HandleAchievementsUpdated;
+        }
+
+        private void HandleGameStarted()
+        {
+            // 잠긴 캐릭터를 미리보기 중인 상태에서 게임을 시작했다면, 마지막으로 장착된 해금 캐릭터로 즉시 복귀!
+            if (!IsCharacterUnlocked(_currentIndex))
+            {
+                int safeIndex = IsCharacterUnlocked(_equippedIndex) ? _equippedIndex : FindFirstUnlockedIndex();
+                _equippedIndex = safeIndex;
+                _currentIndex = safeIndex;
+                ApplyCurrentCharacterToPlayer(playPopEffect: false);
+                OnCharacterChanged?.Invoke(_currentIndex);
+            }
+        }
+
+        private void HandleAchievementsUpdated(int totalCleared)
+        {
+            // 인게임 업적 달성으로 새 캐릭터가 해금되었을 때 UI 즉시 갱신
+            OnCharacterChanged?.Invoke(_currentIndex);
+        }
+
+        private int FindFirstUnlockedIndex()
+        {
+            if (_characters == null) return 0;
+            for (int i = 0; i < _characters.Length; i++)
+            {
+                if (IsCharacterUnlocked(i)) return i;
+            }
+            return 0;
         }
 
         private void Awake()
@@ -63,7 +125,7 @@ namespace CampusRun.Character
         }
 
         /// <summary>
-        /// 6종 캐릭터 프리셋(민우, 수아, 준호, 지민, 펭귄, 스켈레톤) 데이터를 초기화합니다.
+        /// 7종 캐릭터 프리셋(민우, 수아, 준호, 지민, 해골 선배, 길냥이 학생, 뒤뚱 펭귄) 데이터를 초기화합니다.
         /// </summary>
         private void InitializeCharacterPresets()
         {
@@ -134,20 +196,13 @@ namespace CampusRun.Character
                     customScale: 1.0f
                 ),
                 new CharacterInfo(
-                    id: "char_penguin",
-                    displayName: "뒤뚱 펭귄",
-                    modelPrefab: LoadModel("penguin6"),
-                    previewTexture: penguinThumb,
-                    overrideMaterial: false,
-                    customScale: 0.70f // 펭귄 크기 축소 (기존 0.95f -> 0.70f)
-                ),
-                new CharacterInfo(
                     id: "char_skeleton",
                     displayName: "해골 선배",
                     modelPrefab: LoadModel("skeleton"),
                     previewTexture: skeletonThumb,
                     overrideMaterial: false,
-                    customScale: 0.65f // 신규 스켈레톤 최적 비율
+                    customScale: 0.48f, // 해골 선배 최적 비율 폴백 배율
+                    requiredAchievementClears: 3
                 ),
                 new CharacterInfo(
                     id: "char_cat",
@@ -155,7 +210,17 @@ namespace CampusRun.Character
                     modelPrefab: LoadModel("cat") ?? CreateProceduralCatPrefab(),
                     previewTexture: catThumb,
                     overrideMaterial: false,
-                    customScale: 1.0f // 일반 캐릭터(0.65m)와 1:1 완벽 일치
+                    customScale: 1.0f, // 일반 캐릭터(0.65m)와 1:1 완벽 일치
+                    requiredAchievementClears: 6
+                ),
+                new CharacterInfo(
+                    id: "char_penguin",
+                    displayName: "뒤뚱 펭귄",
+                    modelPrefab: LoadModel("penguin6"),
+                    previewTexture: penguinThumb,
+                    overrideMaterial: false,
+                    customScale: 0.43f, // 뒤뚱 펭귄 최적 비율 폴백 배율
+                    requiredAchievementClears: 10
                 )
             };
         }
@@ -483,11 +548,20 @@ namespace CampusRun.Character
 
         private void LoadSavedCharacter()
         {
-            _currentIndex = PlayerPrefs.GetInt(PrefKeySelectedCharacter, 0);
+            int saved = PlayerPrefs.GetInt(PrefKeySelectedCharacter, 0);
             if (_characters != null && _characters.Length > 0)
             {
-                _currentIndex = Mathf.Clamp(_currentIndex, 0, _characters.Length - 1);
+                saved = Mathf.Clamp(saved, 0, _characters.Length - 1);
             }
+
+            // 저장된 캐릭터가 잠금 상태라면 첫 번째 해금 캐릭터(새내기 민우)로 안전하게 폴백
+            if (!IsCharacterUnlocked(saved))
+            {
+                saved = FindFirstUnlockedIndex();
+            }
+
+            _equippedIndex = saved;
+            _currentIndex = saved;
         }
 
         /// <summary>
@@ -511,15 +585,20 @@ namespace CampusRun.Character
         }
 
         /// <summary>
-        /// 특정 인덱스의 캐릭터를 선택하고 저장 및 씬에 적용합니다.
+        /// 특정 인덱스의 캐릭터를 선택합니다.
+        /// 잠긴 캐릭터는 3D 모델 미리보기만 가능하며, 해금된 캐릭터만 실제 장착 및 저장됩니다.
         /// </summary>
         public void SelectCharacter(int index)
         {
             if (CharacterCount == 0) return;
             _currentIndex = Mathf.Clamp(index, 0, CharacterCount - 1);
 
-            PlayerPrefs.SetInt(PrefKeySelectedCharacter, _currentIndex);
-            PlayerPrefs.Save();
+            if (IsCharacterUnlocked(_currentIndex))
+            {
+                _equippedIndex = _currentIndex;
+                PlayerPrefs.SetInt(PrefKeySelectedCharacter, _equippedIndex);
+                PlayerPrefs.Save();
+            }
 
             // 효과음 재생
             if (AudioManager.Instance != null)
@@ -527,7 +606,7 @@ namespace CampusRun.Character
                 AudioManager.Instance.PlayHopSound();
             }
 
-            // 씬의 3D 플레이어 모델 즉시 교체
+            // 씬의 3D 플레이어 모델 즉시 교체 (잠긴 캐릭터는 미리보기 표시, 게임 시작 시 _equippedIndex로 자동 복귀)
             ApplyCurrentCharacterToPlayer(playPopEffect: true);
 
             // UI 갱신 이벤트 전파
@@ -664,7 +743,56 @@ namespace CampusRun.Character
             }
 
             // 5. GridPlayerController에 새 VisualModel 연결 및 팝 이펙트
-            player.SetVisualModel(newVisual.transform, playPopEffect, charInfo.customScale);
+            // 해골 선배와 뒤뚱 펭귄은 실제 렌더러 바운드 높이를 사람 캐릭터(인게임 약 0.67m)에 맞춰 자동 통일 (고양이는 기존 유지)
+            float finalScaleMultiplier = charInfo.customScale;
+            if (charInfo.id == "char_skeleton" || charInfo.id == "char_penguin")
+            {
+                finalScaleMultiplier = CalculateHumanMatchedScale(newVisual, charInfo.id, charInfo.customScale);
+            }
+
+            player.SetVisualModel(newVisual.transform, playPopEffect, finalScaleMultiplier);
+        }
+
+        /// <summary>
+        /// 해골 선배 및 펭귄 모델의 실제 렌더러 바운드 높이를 측정해
+        /// 사람 캐릭터(로컬 약 0.78m -> 인게임 0.67m)와 동일한 크기가 되도록 스케일 배율을 계산합니다.
+        /// </summary>
+        private float CalculateHumanMatchedScale(GameObject visualModel, string characterId, float fallbackScale)
+        {
+            if (visualModel == null) return fallbackScale;
+
+            visualModel.transform.localScale = Vector3.one;
+
+            Renderer[] renderers = visualModel.GetComponentsInChildren<Renderer>(true);
+            if (renderers == null || renderers.Length == 0) return fallbackScale;
+
+            bool hasBounds = false;
+            Bounds combined = default;
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer r = renderers[i];
+                if (r == null) continue;
+
+                // 동적으로 부착된 장식 파츠(해골 눈구멍/안광)는 본체 높이 측정에서 제외
+                if (r.name.StartsWith("Socket_") || r.name.StartsWith("Pupil_")) continue;
+
+                if (!hasBounds)
+                {
+                    combined = r.bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    combined.Encapsulate(r.bounds);
+                }
+            }
+
+            if (!hasBounds || combined.size.y < 0.01f) return fallbackScale;
+
+            // 해골(호리호리한 체형)과 펭귄(바운드 여유 포함)의 시각적 존재감을 고려한 최적 로컬 높이
+            float targetLocalHeight = (characterId == "char_penguin") ? 1.72f : 1.42f;
+            return targetLocalHeight / combined.size.y;
         }
 
         private void EnsureURPMaterials(GameObject target, CharacterInfo charInfo)
@@ -849,10 +977,10 @@ namespace CampusRun.Character
                 float rawMeshHeight = mb.size.z;
                 if (rawMeshHeight < 0.0001f) rawMeshHeight = mb.size.y;
 
-                // 목표 인게임 높이: 0.65m (일반 인간 캐릭터와 1:1 완벽 일치)
+                // 목표 인게임 높이: 약 0.53m (앞뒤 길이가 긴 고양이 체형을 고려해 기존 0.65m 대비 약 18% 슬림 조정)
                 // 부모 VisualModel에 GridPlayerController의 baseScale(0.86)이 적용되므로,
-                // 로컬 목표 높이는 0.65f / 0.86f = 약 0.756m
-                float targetLocalHeight = 0.756f;
+                // 로컬 목표 높이는 0.533f / 0.86f = 약 0.62f
+                float targetLocalHeight = 0.62f;
                 float scale = targetLocalHeight / rawMeshHeight;
                 catModel.transform.localScale = new Vector3(scale, scale, scale);
 
@@ -871,7 +999,7 @@ namespace CampusRun.Character
                     for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
 
                     float currentHeight = b.size.y;
-                    float targetLocalHeight = 0.756f;
+                    float targetLocalHeight = 0.62f;
                     if (currentHeight > 0.0001f)
                     {
                         float multiplier = targetLocalHeight / currentHeight;

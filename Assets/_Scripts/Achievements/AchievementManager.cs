@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -19,6 +20,9 @@ namespace CampusRun.Achievements
     {
         public static AchievementManager Instance { get; private set; }
 
+        /// <summary> 누적 업적(미션) 클리어 횟수가 갱신될 때 발생하는 이벤트 (매개변수: 총 누적 클리어 횟수) </summary>
+        public static event Action<int> OnTotalClearedCountChanged;
+
         [Header("--- 업적/미션 시스템 설정 ---")]
         [Tooltip("화면 좌측 상단에 실시간 업적 미션 HUD 카드를 표시할지 여부")]
         [SerializeField] private bool _showMissionHUD = true;
@@ -30,97 +34,97 @@ namespace CampusRun.Achievements
         private const string PrefKeyCurrentProgress = "CampusRun_Ach_CurrentProgress";
         private const string PrefKeyTotalCleared = "CampusRun_Ach_TotalCleared";
 
-        // --- 10종의 캠퍼스 서바이벌 업적/미션 풀 (실패/사망 시에도 진행도 유지) ---
+        // --- 10종의 캠퍼스 서바이벌 업적/미션 풀 (도전적 난이도 상향, 실패/사망 시에도 진행도 유지) ---
         private static readonly AchievementMissionDef[] MissionPool = new AchievementMissionDef[]
         {
             new AchievementMissionDef(
                 0,
-                "🏃 [워밍업 등교] 50m 돌파",
-                "전진 거리 50m 달성하기",
-                "m",
-                AchievementMissionType.ReachDistance,
-                50,
-                false),
-
-            new AchievementMissionDef(
-                1,
-                "🚌 [셔틀버스 추월] 100m 돌파",
-                "전진 거리 100m(C+ 구간) 달성하기",
+                "🏃 [워밍업 등교] 100m 돌파",
+                "전진 거리 100m 달성하기",
                 "m",
                 AchievementMissionType.ReachDistance,
                 100,
                 false),
 
             new AchievementMissionDef(
-                2,
-                "📚 [장학금 가시권] 200m 돌파",
-                "전진 거리 200m(B0 구간) 달성하기",
+                1,
+                "🚌 [셔틀버스 추월] 200m 돌파",
+                "전진 거리 200m 달성하기",
                 "m",
                 AchievementMissionType.ReachDistance,
                 200,
                 false),
 
             new AchievementMissionDef(
-                3,
-                "🎓 [과탑의 위엄] 300m 돌파",
-                "전진 거리 300m(B+ 구간) 달성하기",
+                2,
+                "📚 [장학금 가시권] 350m 돌파",
+                "전진 거리 350m 달성하기",
                 "m",
                 AchievementMissionType.ReachDistance,
-                300,
+                350,
+                false),
+
+            new AchievementMissionDef(
+                3,
+                "🎓 [과탑의 위엄] 500m 돌파",
+                "전진 거리 500m 달성하기",
+                "m",
+                AchievementMissionType.ReachDistance,
+                500,
                 false),
 
             new AchievementMissionDef(
                 4,
-                "🪵 [통나무 서퍼] 통나무 5회 디딤",
-                "물웅덩이 통나무 위에 5번 착지하기",
+                "🪵 [통나무 서퍼] 통나무 10회 디딤",
+                "물웅덩이 통나무 위에 10번 착지하기",
                 "회",
                 AchievementMissionType.StepPlankCount,
-                5,
+                10,
                 false),
 
             new AchievementMissionDef(
                 5,
-                "🌊 [하천 지배자] 통나무 12회 디딤",
-                "물웅덩이 통나무 위에 12번 착지하기",
+                "🌊 [하천 지배자] 통나무 25회 디딤",
+                "물웅덩이 통나무 위에 25번 착지하기",
                 "회",
                 AchievementMissionType.StepPlankCount,
-                12,
+                25,
                 false),
 
             new AchievementMissionDef(
                 6,
-                "🔥 [노빠꾸 직진] 무후퇴 100m 전진",
-                "뒤로 후퇴(S/↓) 없이 100m 전진하기",
+                "🔥 [노빠꾸 직진] 무후퇴 180m 전진",
+                "뒤로 후퇴(S/↓) 없이 180m 전진하기",
                 "m",
                 AchievementMissionType.NoBackwardDistance,
-                100,
+                180,
                 false),
 
             new AchievementMissionDef(
                 7,
-                "⚡ [현란한 칼스텝] 좌우 이동 15회",
-                "장애물을 피해 좌/우(A,D / ←,→)로 15번 이동하기",
+                "⚡ [현란한 칼스텝] 좌우 이동 30회",
+                "장애물을 피해 좌/우(A,D / ←,→)로 30번 이동하기",
                 "회",
                 AchievementMissionType.SideStepCount,
-                15,
+                30,
                 false),
 
             new AchievementMissionDef(
                 8,
-                "🦅 [매의 눈 탈출] 지각 경고 탈출",
-                "교수님 접근(지각 위기) 경고 상태에서 전진해 탈출하기",
+                "🦅 [매의 눈 탈출] 지각 경고 2회 탈출",
+                "교수님 접근(지각 위기) 경고 상태에서 2회 탈출하기",
                 "회",
                 AchievementMissionType.EscapeInactivityWarning,
-                1,
+                2,
                 false),
 
             new AchievementMissionDef(
                 9,
-                "👟 [캠퍼스 마라토너] 점프 40회 달성",
-                "방향에 상관없이 총 40번 점프(홉) 이동하기",
+                "👟 [캠퍼스 마라토너] 점프 80회 달성",
+                "방향에 상관없이 총 80번 점프(홉) 이동하기",
                 "회",
                 AchievementMissionType.TotalHopCount,
-                40,
+                80,
                 false)
         };
 
@@ -165,10 +169,20 @@ namespace CampusRun.Achievements
         public int CurrentProgress => _currentProgress;
         public int TotalClearedCount => _totalClearedCount;
 
+        /// <summary>
+        /// 매니저 초기화 순서와 무관하게 현재 누적 미션 클리어 횟수를 안전하게 조회합니다.
+        /// </summary>
+        public static int GetSavedTotalClearedCount()
+        {
+            if (Instance != null) return Instance._totalClearedCount;
+            return PlayerPrefs.GetInt(PrefKeyTotalCleared, 0);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStaticFields()
         {
             Instance = null;
+            OnTotalClearedCountChanged = null;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -363,7 +377,7 @@ namespace CampusRun.Achievements
             // Fisher-Yates 셔플
             for (int i = _rerollBag.Count - 1; i > 0; i--)
             {
-                int swapIdx = Random.Range(0, i + 1);
+                int swapIdx = UnityEngine.Random.Range(0, i + 1);
                 int temp = _rerollBag[i];
                 _rerollBag[i] = _rerollBag[swapIdx];
                 _rerollBag[swapIdx] = temp;
@@ -565,13 +579,24 @@ namespace CampusRun.Achievements
             // 1. 축하 효과음 재생
             AudioManager.Instance?.PlayAchievementClearSound();
 
-            // 2. 새로운 미션으로 즉시 자동 리롤
+            // 2. 새로운 미션으로 즉시 자동 리롤 (내부에서 SaveCurrentState 수행)
             RerollMission(false);
             AchievementMissionDef nextMission = CurrentMission;
 
-            // 3. 카드 펄스 & 클리어 토스트 배너 연출
+            // 3. 누적 클리어 횟수 갱신 이벤트 전파 (캐릭터 해금 UI 동기화)
+            OnTotalClearedCountChanged?.Invoke(_totalClearedCount);
+
+            // 4. 카드 펄스 & 클리어 토스트 배너 연출 (신규 캐릭터 해금 시 특별 안내)
             TriggerCardPulse(new Color(1.0f, 0.84f, 0.18f));
-            ShowClearToast(clearedMission, nextMission);
+            ShowClearToast(clearedMission, nextMission, GetUnlockedCharacterNameAt(_totalClearedCount));
+        }
+
+        private static string GetUnlockedCharacterNameAt(int totalCleared)
+        {
+            if (totalCleared == 3) return "해골 선배";
+            if (totalCleared == 6) return "길냥이 학생";
+            if (totalCleared == 10) return "뒤뚱 펭귄";
+            return null;
         }
 
         #endregion
@@ -638,10 +663,10 @@ namespace CampusRun.Achievements
             }
 
             RectTransform rootRect = _hudRootObj.AddComponent<RectTransform>();
-            rootRect.anchorMin = new Vector2(0f, 1f); // 좌상단 고정
+            rootRect.anchorMin = new Vector2(0f, 1f); // 좌상단 고정 (프로필 배지 바로 아래 여백 배치)
             rootRect.anchorMax = new Vector2(0f, 1f);
             rootRect.pivot = new Vector2(0f, 1f);
-            rootRect.anchoredPosition = new Vector2(40f, -36f);
+            rootRect.anchoredPosition = new Vector2(40f, -120f);
             rootRect.sizeDelta = new Vector2(410f, 128f);
 
             // 카드 배경
@@ -917,19 +942,27 @@ namespace CampusRun.Achievements
             _cardPulseRoutine = null;
         }
 
-        private void ShowClearToast(AchievementMissionDef clearedMission, AchievementMissionDef nextMission)
+        private void ShowClearToast(AchievementMissionDef clearedMission, AchievementMissionDef nextMission, string newlyUnlockedCharacterName = null)
         {
             if (_clearToastObj == null || _hudRootObj == null || !_hudRootObj.activeInHierarchy) return;
 
             if (_clearToastRoutine != null) StopCoroutine(_clearToastRoutine);
-            _clearToastRoutine = StartCoroutine(ClearToastRoutine(clearedMission, nextMission));
+            _clearToastRoutine = StartCoroutine(ClearToastRoutine(clearedMission, nextMission, newlyUnlockedCharacterName));
         }
 
-        private IEnumerator ClearToastRoutine(AchievementMissionDef clearedMission, AchievementMissionDef nextMission)
+        private IEnumerator ClearToastRoutine(AchievementMissionDef clearedMission, AchievementMissionDef nextMission, string newlyUnlockedCharacterName)
         {
             _clearToastObj.SetActive(true);
-            _clearToastTitleText.text = $"🎉 클리어! {clearedMission.Title}";
-            _clearToastSubText.text = $"➔ 새 미션 리롤: {nextMission.Title}";
+            if (!string.IsNullOrEmpty(newlyUnlockedCharacterName))
+            {
+                _clearToastTitleText.text = $"🔓 캐릭터 해금! [{newlyUnlockedCharacterName}]";
+                _clearToastSubText.text = $"★ 누적 미션 {_totalClearedCount}회 클리어 달성!";
+            }
+            else
+            {
+                _clearToastTitleText.text = $"🎉 클리어! {clearedMission.Title}";
+                _clearToastSubText.text = $"➔ 새 미션 리롤: {nextMission.Title}";
+            }
 
             float fadeInTime = 0.18f;
             float elapsed = 0f;
